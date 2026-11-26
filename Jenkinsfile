@@ -1,58 +1,52 @@
-pipeline{
-    agent {
-            label 'WEB'
-    }
-    parameters{
-        string(name: 'name_container', defaultValue: 'sitio_web', description: 'Nombre del container')
-        string(name: 'name_imagen', defaultValue: 'php', description: 'Nombre de la imagen')
-        string(name: 'tag_imagen', defaultValue: '7.4-apache', description: 'etiqueta y/o version de la imagen')
-        string(name: 'puerto_imagen', defaultValue: '80', description: 'puerto de la imagen')
+pipeline {
+    agent any
+
+    environment {
+        IMAGE   = 'clasegtn'
+        TAG     = "${env.BUILD_NUMBER}"
+        SERVICE = 'sitio'
     }
 
-
-   stages {
-
-        stage('detener/limpiar'){
-            steps{
-                script{
-                    // Verifica si el contenedor específico está en ejecución
-                    def containerExists = sh(returnStatus: true, script: "sudo docker ps -q -f name=${name_container}")
-                    
-                    if (containerExists == 0) {
-                        // Si el contenedor existe, detén y elimínalo
-                        sh """
-                            sudo docker stop ${name_container}
-                            sudo docker rm ${name_container}
-                        """
-                    } else {
-                        // Si el contenedor no existe, imprime un mensaje
-                        echo "El contenedor ${name_container} no está en ejecución."
-                    }
-
-                    // Limpieza del sistema Docker (esto se ejecutará independientemente de si el contenedor existía o no)
-                    sh '''
-                        sudo docker stop ${name_container}
-                        sudo docker system prune -f
-                        sudo docker images purge
-                    '''
-                }
-                
+    stages {
+        stage('Construir') {
+            steps {
+                sh 'docker build -t $IMAGE:$TAG .'
             }
         }
 
-        stage('run/build') {
+        stage('Probar') {
             steps {
-                sh'''
-                sudo docker compose up -d --build 
+                sh '''
+                    test -d BASICA
+                    docker run -d --name prueba-$TAG -p 8081:80 $IMAGE:$TAG
+                    sleep 5
+                    curl -fsS -o /dev/null http://localhost:8081
+                '''
+            }
+            post {
+                always { sh 'docker rm -f prueba-$TAG || true' }
+            }
+        }
+
+        stage('Desplegar') {
+            steps {
+                sh '''
+                    docker service update --image $IMAGE:$TAG \
+                      --update-parallelism 1 --update-delay 10s \
+                      --update-failure-action rollback $SERVICE
                 '''
             }
         }
 
-        stage('verification') {
+        stage('Verificar') {
             steps {
-                sh'''
-                sudo docker ps -a
-                '''
+                sh 'sleep 5 && curl -fsS -o /dev/null http://localhost && docker service ps $SERVICE | head -5'
+            }
+        }
+
+        stage('Limpiar') {
+            steps {
+                sh 'docker image prune -f'
             }
         }
     }
