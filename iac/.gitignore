@@ -1,0 +1,5 @@
+# Estado de Terraform: puede contener secretos, no va a Git
+*.tfstate
+*.tfstate.*
+.terraform/
+crash.log
